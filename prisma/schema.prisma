@@ -72,6 +72,8 @@ model User {
   id                    String                   @id @default(cuid())
   email                 String                   @unique @db.VarChar(254)
   name                  String                   @db.VarChar(100)
+  currency              String                   @default("THB") @db.VarChar(3)
+  theme                 String                   @default("dark") @db.VarChar(5)
   passwordHash          String?                  @map("password_hash")
   authUserId            String?                  @unique @map("auth_user_id") @db.Uuid
   emailVerifiedAt       DateTime?                @map("email_verified_at")

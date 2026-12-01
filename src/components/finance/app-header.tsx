@@ -80,7 +80,7 @@ export function AppHeader() {
 export function AppToolbar() {
   const pathname = usePathname()
   const router = useRouter()
-  const { selectedMonth, setSelectedMonth } = useFinance()
+  const { selectedMonth, setSelectedMonth, settingsLoading, saveTheme } = useFinance()
   const [logoutBusy, setLogoutBusy] = useState(false)
   const [logoutError, setLogoutError] = useState('')
 
@@ -127,7 +127,7 @@ export function AppToolbar() {
         <CircleHelp aria-hidden="true" className="size-4" />
         <span>คู่มือเริ่มต้น</span>
       </button>
-      <ThemeToggle />
+      <ThemeToggle onThemeChange={saveTheme} disabled={settingsLoading} />
       {logoutError && <span role="alert" className="text-sm text-destructive">{logoutError}</span>}
       <button
         type="button"

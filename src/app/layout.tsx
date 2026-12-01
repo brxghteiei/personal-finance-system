@@ -30,12 +30,13 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const requestHeaders = await headers()
   const pathname = requestHeaders.get('x-pathname') ?? '/'
   const publicAuthPage = PUBLIC_AUTH_PATHS.has(pathname)
-  if (!publicAuthPage && !(await getCurrentUser())) redirect('/login')
+  const user = publicAuthPage ? null : await getCurrentUser()
+  if (!publicAuthPage && !user) redirect('/login')
 
   return (
     <html lang="th" className={`${GeistSans.variable} ${GeistMono.variable} bg-background`} suppressHydrationWarning>
       <body className="antialiased">
-        <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} disableTransitionOnChange>
+        <ThemeProvider key={user?.id ?? 'public'} storageKey={user ? `ledgerly:theme:${user.id}` : 'ledgerly:theme:public'} attribute="class" defaultTheme="dark" enableSystem={false} disableTransitionOnChange>
           {publicAuthPage ? (
             children
           ) : (

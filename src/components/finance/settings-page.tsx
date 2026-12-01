@@ -18,21 +18,22 @@ const THEME_OPTIONS = [
 ] as const
 
 export function SettingsPage() {
-  const { resolvedTheme, setTheme } = useTheme()
-  const { settings, saveSettings } = useFinance()
+  const { resolvedTheme } = useTheme()
+  const { settings, settingsLoading, saveSettings, saveTheme } = useFinance()
   const mounted = useMounted()
   const current = mounted ? resolvedTheme : undefined
   const [displayName, setDisplayName] = useState(settings.displayName)
   const [currency, setCurrency] = useState<CurrencyCode>(settings.currency)
   const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     setDisplayName(settings.displayName)
     setCurrency(settings.currency)
-  }, [settings])
+  }, [settings.displayName, settings.currency])
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const name = displayName.trim()
     if (!name) {
@@ -42,12 +43,27 @@ export function SettingsPage() {
     }
 
     try {
-      saveSettings({ displayName: name, currency })
+      setSaving(true)
+      await saveSettings({ displayName: name, currency })
       setSaved(true)
       setError(null)
     } catch (cause) {
       setSaved(false)
       setError(cause instanceof Error ? cause.message : 'บันทึกการตั้งค่าไม่สำเร็จ')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function changeTheme(theme: 'dark' | 'light') {
+    try {
+      setSaving(true)
+      await saveTheme(theme)
+      setError(null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'บันทึกธีมไม่สำเร็จ')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -73,7 +89,8 @@ export function SettingsPage() {
             <button
               key={id}
               type="button"
-              onClick={() => setTheme(id)}
+              onClick={() => void changeTheme(id)}
+              disabled={settingsLoading || saving}
               aria-pressed={current === id}
               className={cn(
                 'flex flex-1 items-center gap-3 rounded-lg border p-4 text-left transition-colors',
@@ -104,6 +121,7 @@ export function SettingsPage() {
               <input
                 required
                 maxLength={80}
+                disabled={settingsLoading || saving}
                 value={displayName}
                 onChange={(event) => {
                   setDisplayName(event.target.value)
@@ -115,6 +133,7 @@ export function SettingsPage() {
             <label className="flex flex-col gap-2 text-sm">
               {m.pages.settings.currency}
               <select
+                disabled={settingsLoading || saving}
                 value={currency}
                 onChange={(event) => {
                   if (isCurrencyCode(event.target.value)) setCurrency(event.target.value)
@@ -133,7 +152,7 @@ export function SettingsPage() {
           </div>
           {error && <p role="alert" className="mt-4 text-sm text-expense">{error}</p>}
           {saved && <p role="status" className="mt-4 text-sm text-income">{m.pages.settings.saved}</p>}
-          <Button type="submit" className="mt-6">{m.pages.settings.save}</Button>
+          <Button type="submit" disabled={settingsLoading || saving} className="mt-6">{m.pages.settings.save}</Button>
         </form>
       </Panel>
     </main>
