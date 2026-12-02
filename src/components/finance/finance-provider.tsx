@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { useTheme } from 'next-themes'
 import {
   CATEGORIES,
   CURRENCY,
@@ -16,15 +17,16 @@ import {
 export type FinanceSettings = {
   displayName: string
   currency: CurrencyCode
+  theme: 'dark' | 'light'
 }
 
-const SETTINGS_STORAGE_KEY = 'ledgerly:settings'
-const DEFAULT_SETTINGS: FinanceSettings = { displayName: 'สมชาย ใจดี', currency: CURRENCY }
+const DEFAULT_SETTINGS: FinanceSettings = { displayName: '', currency: CURRENCY, theme: 'dark' }
 
 function isFinanceSettings(value: unknown): value is FinanceSettings {
   if (typeof value !== 'object' || value === null) return false
   const settings = value as Record<string, unknown>
   return typeof settings.displayName === 'string' && isCurrencyCode(settings.currency)
+    && (settings.theme === 'dark' || settings.theme === 'light')
 }
 
 type FinanceContextValue = {
@@ -39,6 +41,7 @@ type FinanceContextValue = {
   setSelectedMonth: (month: string) => void
   monthTransactions: Transaction[]
   loading: boolean
+  settingsLoading: boolean
   error: string | null
   addTransaction: (t: Omit<Transaction, 'id'>) => Promise<void>
   removeTransaction: (id: string) => Promise<void>
@@ -48,7 +51,8 @@ type FinanceContextValue = {
   addCategory: (name: string, type: TransactionType) => Promise<void>
   updateCategory: (currentName: string, type: TransactionType, name: string) => Promise<void>
   removeCategory: (name: string, type: TransactionType) => Promise<void>
-  saveSettings: (settings: FinanceSettings) => void
+  saveSettings: (settings: Pick<FinanceSettings, 'displayName' | 'currency'>) => Promise<void>
+  saveTheme: (theme: FinanceSettings['theme']) => Promise<void>
 }
 
 type DeletedTransaction = Transaction & { deletedAt: string }
@@ -65,6 +69,7 @@ export function FinanceProvider({
   initialTransactions = [],
   budgets: initialBudgets = [],
 }: Props) {
+  const { setTheme } = useTheme()
   const [transactions, setTransactions] = useState(initialTransactions)
   const [deletedTransactions, setDeletedTransactions] = useState<DeletedTransaction[]>([])
   const [budgets, setBudgets] = useState(initialBudgets)
@@ -73,24 +78,12 @@ export function FinanceProvider({
     expense: [...CATEGORIES.expense],
   })
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
+  const [settingsLoading, setSettingsLoading] = useState(true)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
-    try {
-      const saved = window.localStorage.getItem(SETTINGS_STORAGE_KEY)
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved)
-        if (!isFinanceSettings(parsed)) throw new Error('รูปแบบการตั้งค่าที่บันทึกไว้ไม่ถูกต้อง')
-        setSettings(parsed)
-      }
-    } catch (cause) {
-      if (active) {
-        setError(cause instanceof Error ? cause.message : 'โหลดการตั้งค่าไม่สำเร็จ')
-      }
-    }
-
     fetch('/api/transactions')
       .then(async (response) => {
         if (!response.ok) throw new Error('โหลดรายการจากฐานข้อมูลไม่สำเร็จ')
@@ -109,6 +102,30 @@ export function FinanceProvider({
       active = false
     }
   }, [])
+
+  useEffect(() => {
+    let active = true
+    fetch('/api/settings', { cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('โหลดการตั้งค่าบัญชีไม่สำเร็จ')
+        const data: unknown = await response.json()
+        if (!isFinanceSettings(data)) throw new Error('รูปแบบการตั้งค่าบัญชีไม่ถูกต้อง')
+        return data
+      })
+      .then((data) => {
+        if (active) {
+          setSettings(data)
+          setTheme(data.theme)
+          setSettingsLoading(false)
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : 'โหลดการตั้งค่าบัญชีไม่สำเร็จ')
+      })
+    return () => {
+      active = false
+    }
+  }, [setTheme])
 
   useEffect(() => {
     let active = true
@@ -395,18 +412,33 @@ export function FinanceProvider({
     }
   }, [])
 
-  const saveSettings = useCallback((nextSettings: FinanceSettings) => {
+  const saveSettings = useCallback(async (nextSettings: Pick<FinanceSettings, 'displayName' | 'currency'>) => {
     const normalized = { ...nextSettings, displayName: nextSettings.displayName.trim() }
     if (!normalized.displayName) throw new Error('กรุณาระบุชื่อที่แสดง')
 
-    try {
-      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalized))
-      setSettings(normalized)
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'บันทึกการตั้งค่าไม่สำเร็จ'
-      throw new Error(message, { cause })
-    }
+    const response = await fetch('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(normalized),
+    })
+    if (!response.ok) throw new Error('บันทึกการตั้งค่าไม่สำเร็จ')
+    const saved: unknown = await response.json()
+    if (!isFinanceSettings(saved)) throw new Error('รูปแบบการตั้งค่าบัญชีไม่ถูกต้อง')
+    setSettings((previous) => ({ ...previous, displayName: saved.displayName, currency: saved.currency }))
   }, [])
+
+  const saveTheme = useCallback(async (theme: FinanceSettings['theme']) => {
+    const response = await fetch('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ theme }),
+    })
+    if (!response.ok) throw new Error('บันทึกธีมไม่สำเร็จ')
+    const saved: unknown = await response.json()
+    if (!isFinanceSettings(saved)) throw new Error('รูปแบบการตั้งค่าบัญชีไม่ถูกต้อง')
+    setSettings((previous) => ({ ...previous, theme: saved.theme }))
+    setTheme(saved.theme)
+  }, [setTheme])
 
   const value = useMemo(
     () => ({
@@ -421,6 +453,7 @@ export function FinanceProvider({
       setSelectedMonth,
       monthTransactions,
       loading,
+      settingsLoading,
       error,
       addTransaction,
       removeTransaction,
@@ -431,6 +464,7 @@ export function FinanceProvider({
       updateCategory,
       removeCategory,
       saveSettings,
+      saveTheme,
     }),
     [
       transactions,
@@ -443,6 +477,7 @@ export function FinanceProvider({
       setSelectedMonth,
       monthTransactions,
       loading,
+      settingsLoading,
       error,
       addTransaction,
       removeTransaction,
@@ -453,6 +488,7 @@ export function FinanceProvider({
       updateCategory,
       removeCategory,
       saveSettings,
+      saveTheme,
     ],
   )
 
